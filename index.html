@@ -1,0 +1,917 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>カフェ日報コンバーター</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;500;700;900&family=DM+Mono:wght@400;500&display=swap');
+
+  :root {
+    --cream: #F5F0E8;
+    --espresso: #2C1810;
+    --caramel: #C4883A;
+    --latte: #D4B896;
+    --foam: #EDE6D6;
+    --steam: #8B7355;
+    --green: #3D6B4F;
+    --error: #B84040;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Zen Kaku Gothic New', sans-serif;
+    background: var(--cream);
+    color: var(--espresso);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* Grain texture overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 100;
+    opacity: 0.6;
+  }
+
+  header {
+    width: 100%;
+    max-width: 680px;
+    padding: 52px 32px 0;
+  }
+
+  .eyebrow {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: var(--steam);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  h1 {
+    font-size: clamp(28px, 5vw, 42px);
+    font-weight: 900;
+    line-height: 1.1;
+    color: var(--espresso);
+    margin-bottom: 8px;
+  }
+
+  h1 span {
+    color: var(--caramel);
+  }
+
+  .subtitle {
+    font-size: 14px;
+    color: var(--steam);
+    font-weight: 400;
+    line-height: 1.6;
+    margin-top: 10px;
+  }
+
+  .divider {
+    width: 100%;
+    max-width: 680px;
+    height: 1px;
+    background: linear-gradient(to right, var(--caramel), transparent);
+    margin: 32px 32px;
+  }
+
+  main {
+    width: 100%;
+    max-width: 680px;
+    padding: 0 32px 80px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  /* Step card */
+  .card {
+    background: var(--foam);
+    border: 1px solid var(--latte);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--latte);
+    background: rgba(196, 136, 58, 0.06);
+  }
+
+  .step-num {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--caramel);
+    background: rgba(196, 136, 58, 0.12);
+    border: 1px solid rgba(196, 136, 58, 0.3);
+    border-radius: 6px;
+    padding: 3px 8px;
+    letter-spacing: 0.05em;
+    flex-shrink: 0;
+  }
+
+  .card-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--espresso);
+  }
+
+  .card-body {
+    padding: 22px;
+  }
+
+  /* Drop zone */
+  .drop-zone {
+    border: 2px dashed var(--latte);
+    border-radius: 10px;
+    padding: 40px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    background: var(--cream);
+    position: relative;
+  }
+
+  .drop-zone:hover, .drop-zone.dragging {
+    border-color: var(--caramel);
+    background: rgba(196, 136, 58, 0.04);
+  }
+
+  .drop-zone input[type="file"] {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    cursor: pointer;
+    width: 100%;
+    height: 100%;
+  }
+
+  .drop-icon {
+    font-size: 36px;
+    margin-bottom: 12px;
+    display: block;
+  }
+
+  .drop-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--espresso);
+    margin-bottom: 4px;
+  }
+
+  .drop-sub {
+    font-size: 12px;
+    color: var(--steam);
+    font-family: 'DM Mono', monospace;
+  }
+
+  /* File loaded state */
+  .file-loaded {
+    display: none;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 18px;
+    background: rgba(61, 107, 79, 0.08);
+    border: 1px solid rgba(61, 107, 79, 0.25);
+    border-radius: 10px;
+    margin-top: 14px;
+  }
+
+  .file-loaded.visible { display: flex; }
+
+  .file-icon {
+    font-size: 24px;
+    flex-shrink: 0;
+  }
+
+  .file-info { flex: 1; }
+
+  .file-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--green);
+    word-break: break-all;
+  }
+
+  .file-meta {
+    font-size: 11px;
+    color: var(--steam);
+    font-family: 'DM Mono', monospace;
+    margin-top: 2px;
+  }
+
+  /* Preview table */
+  .preview-wrap {
+    overflow-x: auto;
+    border-radius: 8px;
+    border: 1px solid var(--latte);
+    margin-top: 0;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+  }
+
+  thead tr {
+    background: var(--espresso);
+    color: var(--cream);
+  }
+
+  thead th {
+    padding: 10px 12px;
+    text-align: left;
+    font-family: 'DM Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+
+  tbody tr {
+    border-bottom: 1px solid rgba(212, 184, 150, 0.4);
+    transition: background 0.1s;
+  }
+
+  tbody tr:hover { background: rgba(196, 136, 58, 0.05); }
+
+  tbody td {
+    padding: 9px 12px;
+    color: var(--espresso);
+    white-space: nowrap;
+  }
+
+  tbody td.num {
+    font-family: 'DM Mono', monospace;
+    text-align: right;
+  }
+
+  tbody td.date-col {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-family: 'DM Mono', monospace;
+  }
+
+  .badge-blue { background: rgba(196, 136, 58, 0.15); color: var(--caramel); }
+
+  /* Stats row */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin-top: 16px;
+  }
+
+  .stat-box {
+    background: var(--cream);
+    border: 1px solid var(--latte);
+    border-radius: 8px;
+    padding: 14px 16px;
+    text-align: center;
+  }
+
+  .stat-val {
+    font-family: 'DM Mono', monospace;
+    font-size: 20px;
+    font-weight: 500;
+    color: var(--espresso);
+    display: block;
+  }
+
+  .stat-label {
+    font-size: 10px;
+    color: var(--steam);
+    margin-top: 2px;
+    display: block;
+  }
+
+  /* Notice box */
+  .notice {
+    background: rgba(196, 136, 58, 0.08);
+    border-left: 3px solid var(--caramel);
+    border-radius: 0 8px 8px 0;
+    padding: 12px 16px;
+    font-size: 12px;
+    color: var(--steam);
+    line-height: 1.6;
+    margin-top: 14px;
+  }
+
+  .notice strong { color: var(--espresso); }
+
+  /* Convert button */
+  .btn-convert {
+    width: 100%;
+    padding: 18px;
+    background: var(--espresso);
+    color: var(--cream);
+    border: none;
+    border-radius: 10px;
+    font-family: 'Zen Kaku Gothic New', sans-serif;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    letter-spacing: 0.02em;
+  }
+
+  .btn-convert:hover:not(:disabled) {
+    background: #1a0e08;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 16px rgba(44, 24, 16, 0.25);
+  }
+
+  .btn-convert:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+
+  .btn-convert.loading {
+    background: var(--caramel);
+  }
+
+  /* Error */
+  .error-box {
+    display: none;
+    background: rgba(184, 64, 64, 0.08);
+    border: 1px solid rgba(184, 64, 64, 0.3);
+    border-radius: 8px;
+    padding: 14px 16px;
+    font-size: 13px;
+    color: var(--error);
+    gap: 10px;
+    align-items: flex-start;
+    margin-top: 14px;
+  }
+
+  .error-box.visible { display: flex; }
+
+  /* Success */
+  .success-box {
+    display: none;
+    background: rgba(61, 107, 79, 0.08);
+    border: 1px solid rgba(61, 107, 79, 0.3);
+    border-radius: 10px;
+    padding: 20px;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    text-align: center;
+    margin-top: 14px;
+  }
+
+  .success-box.visible { display: flex; }
+
+  .success-icon { font-size: 32px; }
+
+  .success-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--green);
+  }
+
+  .success-sub {
+    font-size: 12px;
+    color: var(--steam);
+    line-height: 1.6;
+  }
+
+  footer {
+    font-family: 'DM Mono', monospace;
+    font-size: 11px;
+    color: var(--latte);
+    padding: 0 32px 32px;
+    text-align: center;
+    letter-spacing: 0.05em;
+  }
+
+  /* Spinner */
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spinner {
+    width: 16px;
+    height: 16px;
+    border: 2px solid rgba(245, 240, 232, 0.3);
+    border-top-color: var(--cream);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    display: none;
+  }
+  .loading .spinner { display: block; }
+  .loading .btn-text { display: none; }
+
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .card { animation: fadeIn 0.4s ease both; }
+  .card:nth-child(2) { animation-delay: 0.08s; }
+  .card:nth-child(3) { animation-delay: 0.16s; }
+</style>
+</head>
+<body>
+
+<header>
+  <p class="eyebrow">Airegi → 日報 Converter</p>
+  <h1>カフェ日報<br><span>自動変換ツール</span></h1>
+  <p class="subtitle">Air レジのCSVをドロップするだけで、日報Excelに自動変換します。<br>コメント欄は空白のまま出力されます。</p>
+</header>
+
+<div class="divider"></div>
+
+<main>
+
+  <!-- Step 1: Upload -->
+  <div class="card">
+    <div class="card-header">
+      <span class="step-num">STEP 01</span>
+      <span class="card-title">Air レジ CSVをアップロード</span>
+    </div>
+    <div class="card-body">
+      <div class="drop-zone" id="dropZone">
+        <input type="file" id="csvFile" accept=".csv" />
+        <span class="drop-icon">📂</span>
+        <p class="drop-title">クリックまたはドラッグ＆ドロップ</p>
+        <p class="drop-sub">売上集計_YYYYMMDD-YYYYMMDD.csv</p>
+      </div>
+
+      <div class="file-loaded" id="fileLoaded">
+        <span class="file-icon">✅</span>
+        <div class="file-info">
+          <p class="file-name" id="fileName">—</p>
+          <p class="file-meta" id="fileMeta">—</p>
+        </div>
+      </div>
+
+      <div class="error-box" id="uploadError">
+        <span>⚠️</span>
+        <span id="uploadErrorMsg"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 2: Preview -->
+  <div class="card" id="previewCard" style="display:none">
+    <div class="card-header">
+      <span class="step-num">STEP 02</span>
+      <span class="card-title">データプレビュー</span>
+    </div>
+    <div class="card-body">
+      <div class="preview-wrap">
+        <table id="previewTable">
+          <thead>
+            <tr>
+              <th>日付</th>
+              <th>曜日</th>
+              <th>売上合計</th>
+              <th>客数</th>
+              <th>客単価</th>
+            </tr>
+          </thead>
+          <tbody id="previewBody"></tbody>
+        </table>
+      </div>
+
+      <div class="stats-row">
+        <div class="stat-box">
+          <span class="stat-val" id="statDays">—</span>
+          <span class="stat-label">営業日数</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="statSales">—</span>
+          <span class="stat-label">売上合計（万円）</span>
+        </div>
+        <div class="stat-box">
+          <span class="stat-val" id="statMonth">—</span>
+          <span class="stat-label">対象月</span>
+        </div>
+      </div>
+
+      <div class="notice">
+        <strong>注意：</strong> Air レジのCSVには店内・テイクアウト別の売上データがないため、<strong>売上（店内）</strong>に全売上を入力します。テイクアウト欄は空白になります。天気・記載者・インスタフォロワー数は手動で入力してください。
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: Convert -->
+  <div class="card" id="convertCard" style="display:none">
+    <div class="card-header">
+      <span class="step-num">STEP 03</span>
+      <span class="card-title">日報Excelに変換・ダウンロード</span>
+    </div>
+    <div class="card-body">
+      <button class="btn-convert" id="convertBtn" onclick="convertAndDownload()">
+        <div class="spinner"></div>
+        <span class="btn-text">📥 日報Excelをダウンロード</span>
+      </button>
+
+      <div class="error-box" id="convertError">
+        <span>⚠️</span>
+        <span id="convertErrorMsg"></span>
+      </div>
+
+      <div class="success-box" id="successBox">
+        <span class="success-icon">🎉</span>
+        <p class="success-title">ダウンロード完了！</p>
+        <p class="success-sub" id="successMsg"></p>
+      </div>
+    </div>
+  </div>
+
+</main>
+
+<footer>KOKUBO CAFE · 日報コンバーター · ブラウザ内処理 · データは外部送信されません</footer>
+
+<script>
+const DAYS_JP = ['日','月','火','水','木','金','土'];
+const MONTHS_JP = ['1月','2月','3月','4月','5月','6月','7月','8月','9月','10月','11月','12月'];
+
+let parsedData = null;
+let targetMonth = null;
+let targetYear = null;
+
+// ── Drop zone ──────────────────────────────────────────────
+const dropZone = document.getElementById('dropZone');
+const csvFile = document.getElementById('csvFile');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragging'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragging'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragging');
+  const file = e.dataTransfer.files[0];
+  if (file) handleFile(file);
+});
+csvFile.addEventListener('change', e => {
+  if (e.target.files[0]) handleFile(e.target.files[0]);
+});
+
+// ── File handling ──────────────────────────────────────────
+function handleFile(file) {
+  if (!file.name.endsWith('.csv')) {
+    showUploadError('CSVファイルを選択してください（.csv）');
+    return;
+  }
+
+  const reader = new FileReader();
+  // Try Shift-JIS first, fall back to UTF-8
+  reader.onload = e => {
+    try {
+      const text = e.target.result;
+      processCSV(text, file.name);
+    } catch(err) {
+      showUploadError('ファイルの読み込みに失敗しました: ' + err.message);
+    }
+  };
+  reader.readAsText(file, 'Shift-JIS');
+}
+
+function processCSV(text, fileName) {
+  hideUploadError();
+
+  const lines = text.trim().split(/\r?\n/).filter(l => l.trim());
+  if (lines.length < 2) { showUploadError('データが見つかりません'); return; }
+
+  const headers = lines[0].split(',').map(h => h.trim());
+
+  // Find column indices
+  const colDate    = findCol(headers, ['集計期間', '日付', 'date']);
+  const colSales   = findCol(headers, ['売上', '売上合計', '総売上']);
+  const colCustomers = findCol(headers, ['客数', '来客数']);
+
+  if (colDate < 0) { showUploadError('「集計期間」列が見つかりません。Air レジの売上集計CSVを使用してください。'); return; }
+  if (colSales < 0) { showUploadError('「売上」列が見つかりません。'); return; }
+  if (colCustomers < 0) { showUploadError('「客数」列が見つかりません。'); return; }
+
+  const rows = [];
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(',');
+    const dateStr = cols[colDate]?.trim();
+    const sales = parseInt(cols[colSales]?.trim().replace(/[^\d-]/g, ''), 10);
+    const customers = parseInt(cols[colCustomers]?.trim().replace(/[^\d-]/g, ''), 10);
+    if (!dateStr || isNaN(sales)) continue;
+
+    const date = parseDate(dateStr);
+    if (!date) continue;
+    rows.push({ date, sales, customers: isNaN(customers) ? 0 : customers });
+  }
+
+  if (rows.length === 0) { showUploadError('有効なデータ行が見つかりません。'); return; }
+
+  // Determine target month/year from first row
+  targetYear = rows[0].date.getFullYear();
+  targetMonth = rows[0].date.getMonth(); // 0-indexed
+
+  // Check all rows are same month
+  const crossMonth = rows.some(r => r.date.getMonth() !== targetMonth || r.date.getFullYear() !== targetYear);
+  if (crossMonth) {
+    showUploadError('複数の月のデータが含まれています。1ヶ月分のCSVをアップロードしてください。');
+    return;
+  }
+
+  parsedData = rows;
+
+  // Show file info
+  document.getElementById('fileLoaded').classList.add('visible');
+  document.getElementById('fileName').textContent = fileName;
+  document.getElementById('fileMeta').textContent = `${rows.length}日分のデータ · ${targetYear}年${MONTHS_JP[targetMonth]}`;
+
+  renderPreview(rows);
+}
+
+function findCol(headers, names) {
+  for (const name of names) {
+    const idx = headers.findIndex(h => h.includes(name));
+    if (idx >= 0) return idx;
+  }
+  return -1;
+}
+
+function parseDate(str) {
+  // YYYYMMDD or YYYY/MM/DD or YYYY-MM-DD
+  str = str.replace(/[\/\-]/g, '');
+  if (str.length !== 8) return null;
+  const y = parseInt(str.slice(0,4));
+  const m = parseInt(str.slice(4,6)) - 1;
+  const d = parseInt(str.slice(6,8));
+  if (isNaN(y)||isNaN(m)||isNaN(d)) return null;
+  return new Date(y, m, d);
+}
+
+function renderPreview(rows) {
+  const tbody = document.getElementById('previewBody');
+  tbody.innerHTML = '';
+
+  rows.forEach(row => {
+    const dayName = DAYS_JP[row.date.getDay()];
+    const isWeekend = row.date.getDay() === 0 || row.date.getDay() === 6;
+    const dateStr = `${row.date.getMonth()+1}/${row.date.getDate()}`;
+    const tankaCal = row.customers > 0 ? Math.round(row.sales / row.customers) : 0;
+
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td class="date-col">${dateStr}</td>
+      <td><span class="badge badge-blue">${dayName}</span></td>
+      <td class="num">¥${row.sales.toLocaleString()}</td>
+      <td class="num">${row.customers}</td>
+      <td class="num">¥${tankaCal.toLocaleString()}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  const totalSales = rows.reduce((s,r) => s+r.sales, 0);
+  document.getElementById('statDays').textContent = rows.length;
+  document.getElementById('statSales').textContent = (totalSales/10000).toFixed(1);
+  document.getElementById('statMonth').textContent = `${targetYear}年${MONTHS_JP[targetMonth]}`;
+
+  document.getElementById('previewCard').style.display = 'block';
+  document.getElementById('convertCard').style.display = 'block';
+}
+
+// ── Conversion ─────────────────────────────────────────────
+function convertAndDownload() {
+  if (!parsedData) return;
+
+  const btn = document.getElementById('convertBtn');
+  btn.disabled = true;
+  btn.classList.add('loading');
+  hideConvertError();
+  document.getElementById('successBox').classList.remove('visible');
+
+  setTimeout(() => {
+    try {
+      const wb = buildWorkbook();
+      const monthStr = String(targetMonth + 1).padStart(2, '0');
+      const filename = `${targetYear}年_カフェ日報_${targetYear}${monthStr}.xlsx`;
+      XLSX.writeFile(wb, filename);
+
+      document.getElementById('successBox').classList.add('visible');
+      document.getElementById('successMsg').textContent =
+        `${targetYear}年${MONTHS_JP[targetMonth]}の日報を出力しました。コメント欄（気付き・課題、明日の行動）は手動で記入してください。`;
+    } catch(err) {
+      showConvertError('変換中にエラーが発生しました: ' + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove('loading');
+    }
+  }, 100);
+}
+
+function buildWorkbook() {
+  const wb = XLSX.utils.book_new();
+
+  // Build the month sheet
+  const monthSheet = buildMonthSheet();
+  const sheetName = `${targetYear}年${MONTHS_JP[targetMonth]}`;
+  XLSX.utils.book_append_sheet(wb, monthSheet, sheetName);
+
+  // Build summary sheet
+  const summarySheet = buildSummarySheet(sheetName);
+  XLSX.utils.book_append_sheet(wb, summarySheet, '月次集計');
+
+  return wb;
+}
+
+function buildMonthSheet() {
+  const ws = {};
+  const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+
+  // ── Headers row 1 ──
+  const headers = [
+    '日付','曜日','天気','記載者',
+    '売上（店内）','売上（テイクアウト）','売上合計',
+    '客数','客単価',
+    'インスタフォロー数','前日比',
+    '気付き・課題','明日の行動'
+  ];
+  headers.forEach((h, i) => {
+    const addr = XLSX.utils.encode_cell({ r: 0, c: i });
+    ws[addr] = { v: h, t: 's', s: headerStyle() };
+  });
+
+  // Right side headers
+  ws[XLSX.utils.encode_cell({ r: 0, c: 14 })] = { v: '曜日別平均', t: 's', s: headerStyle() };
+  ws[XLSX.utils.encode_cell({ r: 1, c: 15 })] = { v: '売上平均', t: 's', s: subHeaderStyle() };
+  ws[XLSX.utils.encode_cell({ r: 1, c: 16 })] = { v: '客数平均', t: 's', s: subHeaderStyle() };
+
+  // Day-of-week averages labels (rows 2-8 = index 2-8, 0-indexed)
+  const dowLabels = ['月','火','水','木','金','土','日'];
+  dowLabels.forEach((d, i) => {
+    const r = i + 2;
+    ws[XLSX.utils.encode_cell({ r, c: 14 })] = { v: d, t: 's' };
+    // AVERAGEIF formulas — col G (index 6) = sales, col H (index 7) = customers
+    ws[XLSX.utils.encode_cell({ r, c: 15 })] = { f: `AVERAGEIF(B2:B${daysInMonth+1},"${d}",G2:G${daysInMonth+1})` };
+    ws[XLSX.utils.encode_cell({ r, c: 16 })] = { f: `AVERAGEIF(B2:B${daysInMonth+1},"${d}",H2:H${daysInMonth+1})` };
+  });
+
+  // Weekday / weekend averages (rows 10-11)
+  ws[XLSX.utils.encode_cell({ r: 9, c: 14 })]  = { v: '平日平均', t: 's' };
+  ws[XLSX.utils.encode_cell({ r: 9, c: 15 })]  = { f: `IFERROR(AVERAGEIFS(G2:G${daysInMonth+1},B2:B${daysInMonth+1},"<>土",B2:B${daysInMonth+1},"<>日"),0)` };
+  ws[XLSX.utils.encode_cell({ r: 9, c: 16 })]  = { f: `IFERROR(AVERAGEIFS(H2:H${daysInMonth+1},B2:B${daysInMonth+1},"<>土",B2:B${daysInMonth+1},"<>日"),0)` };
+  ws[XLSX.utils.encode_cell({ r: 10, c: 14 })] = { v: '土日平均', t: 's' };
+  ws[XLSX.utils.encode_cell({ r: 10, c: 15 })] = { f: `IFERROR(AVERAGEIFS(G2:G${daysInMonth+1},B2:B${daysInMonth+1},"土")+AVERAGEIFS(G2:G${daysInMonth+1},B2:B${daysInMonth+1},"日"),0)` };
+  ws[XLSX.utils.encode_cell({ r: 10, c: 16 })] = { f: `IFERROR(AVERAGEIFS(H2:H${daysInMonth+1},B2:B${daysInMonth+1},"土")+AVERAGEIFS(H2:H${daysInMonth+1},B2:B${daysInMonth+1},"日"),0)` };
+
+  // Build a lookup map: day-of-month → data
+  const dataMap = {};
+  parsedData.forEach(row => {
+    dataMap[row.date.getDate()] = row;
+  });
+
+  // ── Data rows ──
+  for (let day = 1; day <= daysInMonth; day++) {
+    const r = day; // row index (0-based), row 0 = header
+    const date = new Date(targetYear, targetMonth, day);
+    const dayName = DAYS_JP[date.getDay()];
+    const data = dataMap[day] || null;
+
+    const excelDate = dateToSerial(date);
+
+    // A: Date
+    ws[XLSX.utils.encode_cell({ r, c: 0 })] = { v: excelDate, t: 'n', z: 'yyyy/mm/dd' };
+    // B: Day of week
+    ws[XLSX.utils.encode_cell({ r, c: 1 })] = { v: dayName, t: 's' };
+    // C: Weather (blank)
+    // D: Staff (blank)
+    // E: In-store sales (all sales go here)
+    if (data) {
+      ws[XLSX.utils.encode_cell({ r, c: 4 })] = { v: data.sales, t: 'n', z: '#,##0' };
+    }
+    // F: Takeout (blank)
+    // G: Total sales formula (E+F) — only write if there's data, leave blank otherwise
+    ws[XLSX.utils.encode_cell({ r, c: 6 })] = { f: `IF(E${r+1}+F${r+1}>0,E${r+1}+F${r+1},"")` };
+    // H: Customers
+    if (data && data.customers > 0) {
+      ws[XLSX.utils.encode_cell({ r, c: 7 })] = { v: data.customers, t: 'n' };
+    }
+    // I: Spend per customer (use G = total sales ÷ customers)
+    ws[XLSX.utils.encode_cell({ r, c: 8 })] = { f: `IF(H${r+1}>0,G${r+1}/H${r+1},0)`, z: '#,##0' };
+    // J: Instagram (blank)
+    // K: Day-over-day change
+    if (r > 1) {
+      ws[XLSX.utils.encode_cell({ r, c: 10 })] = { f: `IF(J${r}>0,J${r+1}-J${r},"")` };
+    }
+    // L, M: Notes (blank)
+  }
+
+  // Set sheet range (row 1 = header, rows 2..daysInMonth+1 = data)
+  ws['!ref'] = `A1:Q${daysInMonth + 1}`;
+
+  // Column widths
+  ws['!cols'] = [
+    { wch: 12 }, // A date
+    { wch: 5  }, // B day
+    { wch: 6  }, // C weather
+    { wch: 10 }, // D staff
+    { wch: 12 }, // E in-store
+    { wch: 12 }, // F takeout
+    { wch: 12 }, // G total
+    { wch: 8  }, // H customers
+    { wch: 10 }, // I per-customer
+    { wch: 14 }, // J instagram
+    { wch: 8  }, // K delta
+    { wch: 24 }, // L observations
+    { wch: 24 }, // M actions
+    { wch: 2  }, // N spacer
+    { wch: 8  }, // O dow label
+    { wch: 12 }, // P sales avg
+    { wch: 10 }, // Q customer avg
+  ];
+
+  return ws;
+}
+
+function buildSummarySheet(monthSheetName) {
+  const ws = {};
+
+  // Headers
+  const headers = ['月','売上（店内）合計','売上（TA）合計','売上合計','平均客数','平均客単価','平均フォロワー増減','月の気付き','翌月の打ち手'];
+  headers.forEach((h, i) => {
+    ws[XLSX.utils.encode_cell({ r: 0, c: i })] = { v: h, t: 's', s: headerStyle() };
+  });
+
+  // Single month row
+  const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+  const r = 1;
+  ws[XLSX.utils.encode_cell({ r, c: 0 })] = { v: MONTHS_JP[targetMonth], t: 's' };
+  ws[XLSX.utils.encode_cell({ r, c: 1 })] = { f: `SUM('${monthSheetName}'!E2:E${daysInMonth+1})` };
+  ws[XLSX.utils.encode_cell({ r, c: 2 })] = { f: `SUM('${monthSheetName}'!F2:F${daysInMonth+1})` };
+  ws[XLSX.utils.encode_cell({ r, c: 3 })] = { f: `SUM('${monthSheetName}'!G2:G${daysInMonth+1})` };
+  ws[XLSX.utils.encode_cell({ r, c: 4 })] = { f: `AVERAGE('${monthSheetName}'!H2:H${daysInMonth+1})` };
+  ws[XLSX.utils.encode_cell({ r, c: 5 })] = { f: `AVERAGE('${monthSheetName}'!I2:I${daysInMonth+1})` };
+  ws[XLSX.utils.encode_cell({ r, c: 6 })] = { f: `AVERAGE('${monthSheetName}'!K2:K${daysInMonth+1})` };
+
+  ws['!ref'] = 'A1:I2';
+  ws['!cols'] = [
+    { wch: 6 }, { wch: 16 }, { wch: 14 }, { wch: 12 },
+    { wch: 10 }, { wch: 12 }, { wch: 16 }, { wch: 24 }, { wch: 24 }
+  ];
+
+  return ws;
+}
+
+function dateToSerial(date) {
+  // Excel date serial (1900 system)
+  const epoch = new Date(Date.UTC(1899, 11, 30));
+  return Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - epoch) / 86400000);
+}
+
+function headerStyle() {
+  return {
+    font: { bold: true },
+    fill: { fgColor: { rgb: '2C1810' } },
+    alignment: { horizontal: 'center' }
+  };
+}
+
+function subHeaderStyle() {
+  return {
+    font: { bold: true },
+    fill: { fgColor: { rgb: 'EDE6D6' } }
+  };
+}
+
+// ── Error helpers ──
+function showUploadError(msg) {
+  const box = document.getElementById('uploadError');
+  document.getElementById('uploadErrorMsg').textContent = msg;
+  box.classList.add('visible');
+  document.getElementById('previewCard').style.display = 'none';
+  document.getElementById('convertCard').style.display = 'none';
+  parsedData = null;
+}
+function hideUploadError() { document.getElementById('uploadError').classList.remove('visible'); }
+function showConvertError(msg) {
+  const box = document.getElementById('convertError');
+  document.getElementById('convertErrorMsg').textContent = msg;
+  box.classList.add('visible');
+}
+function hideConvertError() { document.getElementById('convertError').classList.remove('visible'); }
+</script>
+</body>
+</html>
